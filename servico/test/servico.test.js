@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import servico, { montaFeed, noAr, quando, linkDropbox } from "../src/index.js";
+import servico, { montaFeed, noAr, quando, linkAudio } from "../src/index.js";
 
 const env = { FIREBASE_PROJECT: "p", FIREBASE_API_KEY: "k", ADMIN_EMAIL: "a@b.c" };
 const cfg = { titulo: "G & M", descricao: "d", autor: "a", email: "e", link: "https://l", capa: "https://c" };
@@ -71,7 +71,7 @@ test("administração exige a conta certa e login válido", async () => {
   assert.equal(await manda(await token()), 200);
   assert.deepEqual(Object.values(guardados), ["abc"]);
 });
-test("importação só aceita Dropbox", () => {
-  assert.throws(() => linkDropbox("https://dropbox.com.mal.com/x.mp3"));
-  assert.equal(linkDropbox("https://www.dropbox.com/scl/fi/a/x.mp3?rlkey=z&dl=0").href, "https://dl.dropboxusercontent.com/scl/fi/a/x.mp3?rlkey=z&dl=1");
+test("importação só aceita Dropbox e Anchor", () => {
+  assert.throws(() => linkAudio("https://dropbox.com.mal.com/x.mp3"));
+  assert.equal(linkAudio("https://www.dropbox.com/scl/fi/a/x.mp3?rlkey=z&dl=0").href, "https://dl.dropboxusercontent.com/scl/fi/a/x.mp3?rlkey=z&dl=1");
 });

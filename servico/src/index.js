@@ -57,7 +57,7 @@ const campos = f => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [
 const base = env => `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT}/databases/(default)/documents`;
 
 async function leBanco(env) {
-  const sel = ["num", "nome", "data", "assuntos", "participantes", "publicar", "oculto", "aberto", "guid", "r2", "capaR2"];
+  const sel = ["num", "nome", "data", "saiu", "assuntos", "participantes", "publicar", "oculto", "aberto", "guid", "r2", "capaR2"];
   const [q, c] = await Promise.all([
     fetch(`${base(env)}:runQuery?key=${env.FIREBASE_API_KEY}`, {
       method: "POST", headers: { "content-type": "application/json" },
@@ -89,7 +89,7 @@ async function banco(env) {
 // O painel grava a hora local, sem fuso: vale o horário de Brasília.
 export function quando(e) {
   if (e.publicar) return new Date(e.publicar + (e.publicar.length === 16 ? ":00" : "") + "-03:00");
-  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(e.data || "");
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(e.saiu || e.data || "");
   return m ? new Date(`${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}T12:00:00-03:00`) : new Date(NaN);
 }
 export function noAr(e, agora = Date.now()) {
@@ -185,10 +185,11 @@ function novaChave(pasta, num, ext) {
 const chaveAudio = k => { if (!/^audio\/\d+-[0-9a-f]{8}\.(mp3|m4a)$/.test(k || "")) throw new Erro(400, "Arquivo inválido."); return k; };
 const extDe = nome => { const e = /\.(mp3|m4a)$/i.exec(nome || "")?.[1].toLowerCase(); if (!e) throw new Erro(400, "Use um arquivo .mp3 ou .m4a."); return e; };
 
-export function linkDropbox(s) {
+export function linkAudio(s) {
   let u; try { u = new URL(s); } catch { throw new Erro(400, "Link inválido."); }
+  if (u.protocol === "https:" && u.hostname === "anchor.fm") return u;   // áudio que hoje está no Spotify for Creators
   if (u.protocol !== "https:" || !["www.dropbox.com", "dropbox.com", "dl.dropboxusercontent.com"].includes(u.hostname))
-    throw new Erro(400, "O link precisa ser do Dropbox.");
+    throw new Erro(400, "O link precisa ser do Dropbox ou do Anchor.");
   u.hostname = "dl.dropboxusercontent.com"; u.searchParams.set("dl", "1");
   return u;
 }
@@ -213,10 +214,10 @@ async function admin(req, env, url) {
     return json({ key, bytes: o.size, tipo: TIPOS[extDe(key)] });
   }
   if (rota === "POST /admin/importar") {
-    const { num, link } = await req.json(), u = linkDropbox(link), ext = extDe(decodeURIComponent(u.pathname));
+    const { num, link } = await req.json(), u = linkAudio(link), ext = extDe(decodeURIComponent(u.pathname));
     const r = await fetch(u);
-    if (!r.ok || /text\/html/.test(r.headers.get("content-type") || "")) throw new Erro(502, "O Dropbox não entregou o arquivo. Confira o link.");
-    if (!r.headers.get("content-length")) throw new Erro(502, "O Dropbox não informou o tamanho do arquivo.");
+    if (!r.ok || /text\/html/.test(r.headers.get("content-type") || "")) throw new Erro(502, "O site de origem não entregou o arquivo. Confira o link.");
+    if (!r.headers.get("content-length")) throw new Erro(502, "O site de origem não informou o tamanho do arquivo.");
     const key = novaChave("audio", num, ext);
     const o = await env.AUDIOS.put(key, r.body, { httpMetadata: { contentType: TIPOS[ext] } });
     return json({ key, bytes: o.size, tipo: TIPOS[ext] });
@@ -227,13 +228,6 @@ async function admin(req, env, url) {
     const key = novaChave("capa", q.get("num"), "jpg");
     await env.AUDIOS.put(key, b, { httpMetadata: { contentType: "image/jpeg" } });
     return json({ key });
-  }
-  if (rota === "GET /admin/feed-antigo") {
-    let u; try { u = new URL(q.get("url")); } catch { throw new Erro(400, "Link inválido."); }
-    if (u.protocol !== "https:" || u.hostname !== "anchor.fm") throw new Erro(400, "Use o endereço do feed que começa com https://anchor.fm/");
-    const r = await fetch(u);
-    if (!r.ok) throw new Erro(502, "O feed atual não respondeu.");
-    return new Response(r.body, { headers: { ...CORS, "content-type": "application/xml; charset=utf-8" } });
   }
   throw new Erro(404, "Não encontrado.");
 }

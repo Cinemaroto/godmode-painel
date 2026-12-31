@@ -110,6 +110,35 @@ a{color:var(--gold2)}
   </div>
 
   <div class="card">
+    <h2>Publicação em todas as plataformas</h2>
+    <p class="muted">Os episódios marcados como <b>abertos</b> saem no feed que o Spotify, a Apple e as outras plataformas leem. Os demais ficam só para assinantes.</p>
+    <div class="row"><span class="pill" id="pubInfo">—</span></div>
+    <div class="row" style="margin-top:10px">
+      <span style="font-size:13px">Deixar abertos só os últimos</span>
+      <input id="p_meses" type="number" min="1" max="60" value="3" style="width:70px">
+      <span style="font-size:13px">meses</span>
+      <button id="btnMeses" class="ghost mini">Aplicar</button>
+      <button id="btnCopiar" class="ghost mini">Copiar áudios dos abertos</button>
+      <button id="btnGuids" class="ghost mini">Ligar aos episódios do Spotify</button>
+    </div>
+    <div class="pill" id="pubMsg" style="margin-top:8px"></div>
+    <details style="margin-top:12px"><summary style="cursor:pointer;font-size:13px">Dados do programa e endereço do serviço</summary>
+      <label>Endereço do serviço (Cloudflare)</label><input id="p_servico" placeholder="https://godmode-servico.….workers.dev">
+      <div class="grid2">
+        <div><label>Nome do programa</label><input id="p_titulo"></div>
+        <div><label>Autor</label><input id="p_autor"></div>
+        <div><label>E-mail público do feed</label><input id="p_email" type="email"></div>
+        <div><label>Site</label><input id="p_link" placeholder="https://"></div>
+        <div><label>Link da capa do programa (quadrada, de 1400 a 3000 px)</label><input id="p_capa" placeholder="https://"></div>
+        <div><label>Categoria</label><input id="p_categoria" placeholder="Leisure &gt; Video Games"></div>
+      </div>
+      <label>Descrição do programa</label><textarea id="p_descricao"></textarea>
+      <label style="display:flex;align-items:center;gap:8px;color:var(--tx);font-size:13px"><input type="checkbox" id="p_explicito" style="width:auto;margin:0"> Conteúdo explícito</label>
+      <div class="row" style="margin-top:10px"><button id="btnFeedCfg">Salvar dados</button><span class="pill" id="feedCfgMsg"></span></div>
+    </details>
+  </div>
+
+  <div class="card">
     <h2 id="formTitle">Adicionar episódio</h2>
     <div class="grid">
       <div><label>Nº</label><input id="f_num" type="number" inputmode="numeric"></div>
@@ -121,7 +150,8 @@ a{color:var(--gold2)}
       <div><label>Data (dd/mm/aaaa)</label><input id="f_data" placeholder="opcional"></div>
       <div><label>Arquivo (referência)</label><input id="f_arquivo" placeholder="ex: 001 Godmode - ....mp3"></div>
     </div>
-    <label>Link do áudio (Dropbox — cole o link normal, o app ajusta)</label><input id="f_audio">
+    <label>Áudio: envie o arquivo (.mp3 ou .m4a)</label><input id="f_arq" type="file" accept=".mp3,.m4a,audio/mpeg,audio/mp4">
+    <label>ou cole o link do Dropbox</label><input id="f_audio">
     <label>Participantes</label><input id="f_participantes" placeholder="Paulo, Pita, ...">
     <label>Assuntos (texto de busca)</label><textarea id="f_assuntos"></textarea>
     <label>Agendar publicação (opcional)</label>
@@ -132,6 +162,9 @@ a{color:var(--gold2)}
     </div>
     <label style="display:flex;align-items:center;gap:8px;margin-top:12px;cursor:pointer;color:var(--tx);font-size:13px">
       <input type="checkbox" id="f_oculto" style="width:auto;margin:0"> Fora do ar (não aparece no app, mesmo com áudio) — útil enquanto o episódio está em edição
+    </label>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:12px;cursor:pointer;color:var(--tx);font-size:13px">
+      <input type="checkbox" id="f_aberto" style="width:auto;margin:0"> Aberto para quem não assina (sai também no Spotify e nas outras plataformas)
     </label>
     <label>Capa</label>
     <div class="row">
@@ -152,7 +185,7 @@ a{color:var(--gold2)}
       <input id="q" placeholder="Filtrar por nome, ano, número…">
       <span class="pill" id="listcount"></span>
     </div>
-    <table><thead><tr><th>Nº</th><th>Capa</th><th>Nome</th><th>Ano</th><th>Status</th><th>Áudio</th><th>Dados</th><th></th></tr></thead>
+    <table><thead><tr><th>Nº</th><th>Capa</th><th>Nome</th><th>Ano</th><th>Status</th><th>Acesso</th><th>Áudio</th><th>Dados</th><th></th></tr></thead>
     <tbody id="tbody"></tbody></table>
   </div>
 
@@ -198,7 +231,7 @@ function renderAuth(){
     $("loginview").classList.add("hidden");
     $("appview").classList.toggle("hidden",!admin);
     if(!admin){ $("whoami").textContent="Sem permissão ("+user.email+"). Entre com a conta de administrador."; }
-    else { loadEpisodes(); loadAppState(); }
+    else { loadEpisodes(); loadAppState(); loadFeedCfg(); }
   }else{
     $("whoami").textContent="—"; b.innerHTML="";
     $("appview").classList.add("hidden"); $("loginview").classList.remove("hidden");
@@ -239,7 +272,8 @@ async function loadEpisodes(){
     const snap=await getDocs(query(collection(db,"episodes"),orderBy("num","desc")));
     EPISODES=snap.docs.map(d=>d.data());
     $("dbcount").textContent=EPISODES.length+" no banco";
-    renderList();
+    renderList(); renderPub();
+    if(!editando&&!$("f_num").value) fillForm({});
   }catch(e){ log("Erro ao ler o banco: "+e.message,"err"); }
 }
 function esc(s){return (s==null?"":String(s)).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
@@ -260,6 +294,7 @@ function renderList(){
     <td>${e.capa?`<img class="cap" src="${e.capa}">`:'<div class="cap"></div>'}</td>
     <td>${esc(e.nome)}</td><td>${e.ano||""}</td>
     <td><span class="tag ${st.cls}">${st.txt}</span></td>
+    <td><button class="ghost mini" data-open="${e.num}" title="Clique para mudar">${e.aberto?(e.r2?"Aberto":"Aberto (falta copiar)"):"Assinantes"}</button></td>
     <td><span class="tag ${e.audio?"on":"off"}">${e.audio?"sim":"não"}</span></td>
     <td><span class="tag ${e.assuntos?"on":"off"}">${e.assuntos?"sim":"—"}</span></td>
     <td class="acts"><button class="ghost mini" data-toggle="${e.num}">${e.oculto?"▲ Pôr no ar":"▼ Tirar do ar"}</button>
@@ -274,6 +309,7 @@ $("tbody").addEventListener("click",ev=>{
   if(ed){ editEpisode(+ed); }
   if(dl){ if(confirm("Excluir o episódio #"+dl+"?")) delEpisode(+dl); }
   if(tg){ toggleAir(+tg); }
+  const ab=ev.target.getAttribute("data-open"); if(ab) toggleAberto(+ab);
 });
 // avisa os apps que o catálogo mudou (eles atualizam o cache só quando isto muda)
 async function bumpVersion(){ try{ await setDoc(doc(db,"config","app"),{version:Date.now()},{merge:true}); }catch(e){} }
@@ -286,23 +322,29 @@ async function toggleAir(num){
   }catch(err){ alert("Erro: "+err.message); }
 }
 
-let capaData="";
+let capaData="", capaArq=null, editando=null, guidNovo="";
+function hojeBR(){ return new Date().toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric"}); }
 function fillForm(e){
+  const existe=EPISODES.find(x=>x.num===e.num);
+  editando=existe||null; guidNovo=e.guid||""; capaArq=null; $("f_arq").value=""; $("f_capa").value="";
+  if(!e.num) e={...e,num:nextNum(),ano:new Date().getFullYear(),data:hojeBR()};
+  $("f_aberto").checked=existe?!!existe.aberto:true;
   $("f_num").value=e.num??""; $("f_ano").value=e.ano??""; $("f_min").value=e.min??"";
   $("f_nome").value=e.nome??""; $("f_data").value=e.data??""; $("f_arquivo").value=e.arquivo??"";
   $("f_audio").value=e.audio??""; $("f_participantes").value=e.participantes??""; $("f_assuntos").value=e.assuntos??"";
   $("f_publicar").value=e.publicar||"";
   $("f_oculto").checked=!!e.oculto;
   capaData=e.capa||""; $("capaPreview").src=capaData||"";
-  $("formTitle").textContent=e.num?("Editar episódio #"+e.num):"Adicionar episódio";
+  $("formTitle").textContent=existe?("Editar episódio #"+e.num):"Adicionar episódio";
 }
 function editEpisode(num){ const e=EPISODES.find(x=>x.num===num); if(e){ fillForm(e); window.scrollTo({top:0,behavior:"smooth"}); } }
 $("btnNew").onclick=()=>{ fillForm({}); $("saveMsg").textContent=""; };
-$("btnClearCapa").onclick=()=>{ capaData=""; $("capaPreview").src=""; $("f_capa").value=""; };
+$("btnClearCapa").onclick=()=>{ capaData=""; capaArq=null; $("capaPreview").src=""; $("f_capa").value=""; };
 $("btnClearPub").onclick=()=>{ $("f_publicar").value=""; };
 
 $("f_capa").addEventListener("change",ev=>{
   const file=ev.target.files[0]; if(!file) return;
+  capaArq=file;
   const img=new Image();
   img.onload=()=>{
     const max=480, sc=Math.min(1,max/img.width);
@@ -327,10 +369,33 @@ $("btnSave").onclick=async()=>{
     assuntos:$("f_assuntos").value.trim(), capa:capaData||"",
     publicar:$("f_publicar").value||"", oculto:$("f_oculto").checked
   };
-  try{ await setDoc(doc(db,"episodes",String(num)),obj,{merge:true}); await bumpVersion();
+  const antes=EPISODES.find(x=>x.num===num);
+  if(antes&&(!editando||editando.num!==num)&&!confirm("O episódio #"+num+" já existe. Substituir os dados dele?")) return;
+  obj.aberto=$("f_aberto").checked;
+  if(guidNovo) obj.guid=guidNovo;
+  const arq=$("f_arq").files[0], msg=m=>{ $("saveMsg").textContent=m; };
+  $("btnSave").disabled=true;
+  try{
+    let aviso="";
+    if(arq){
+      obj.r2=await enviaAudio(num,arq,msg);
+      obj.arquivo=obj.arquivo||arq.name;
+      if(!obj.audio||obj.audio===(antes&&antes.audio)) obj.audio=servico()+"/"+obj.r2.key;
+    }else if(!antes||obj.audio!==(antes.audio||"")){
+      obj.r2=null;                                   // o áudio mudou: a cópia antiga não vale mais
+    }
+    if(!arq&&obj.aberto&&obj.audio&&!(obj.r2===undefined&&antes&&antes.r2)){
+      if(servico()){ msg("Copiando o áudio…"); try{ obj.r2=await importaAudio(num,obj.audio); }catch(e){ aviso=" Mas não saiu no feed: "+e.message; } }
+      else aviso=" Ainda não sai no feed: falta o endereço do serviço.";
+    }
+    if(!capaData) obj.capaR2=null;
+    else if((capaArq||(antes&&antes.capa!==capaData)||!antes)&&servico()){ msg("Enviando a capa…"); try{ obj.capaR2=await enviaCapa(num,capaArq||capaData); }catch(e){ aviso+=" A capa não foi para o feed: "+e.message; } }
+    await setDoc(doc(db,"episodes",String(num)),obj,{merge:true}); await bumpVersion();
     const st=obj.publicar&&new Date(obj.publicar).getTime()>Date.now();
-    $("saveMsg").textContent=st?("Agendado para "+obj.publicar.replace("T"," ")+" ✓"):"Salvo ✓"; loadEpisodes();
-  }catch(e){ $("saveMsg").textContent=""; alert("Erro ao salvar: "+e.message); }
+    await loadEpisodes(); fillForm({...obj,capa:capaData});
+    msg((st?("Agendado para "+obj.publicar.replace("T"," ")+" ✓"):"Salvo ✓")+aviso);
+  }catch(e){ msg(""); alert("Erro ao salvar: "+e.message); }
+  $("btnSave").disabled=false;
 };
 
 $("btnReload").onclick=loadEpisodes;
@@ -444,7 +509,10 @@ $("btnFeed").onclick=async()=>{
     const data=await r.json();
     if(data.error){ box.innerHTML="Erro ao ler o feed: "+esc(data.error); $("btnFeed").disabled=false; return; }
     const existentes=new Set(EPISODES.map(e=>fnorm(limpaTitulo(e.nome))));
-    const novos=(data.items||[]).filter(it=>!existentes.has(fnorm(limpaTitulo(it.title))));
+    // só o que saiu depois do último do banco; títulos antigos escritos diferente não viram duplicata
+    const ultima=Math.max(0,...EPISODES.map(e=>dataMs(e.data)).filter(d=>d<=Date.now()));   // ignora data digitada no futuro
+    const novos=(data.items||[]).filter(it=>dataMs(it.data)>ultima&&!existentes.has(fnorm(limpaTitulo(it.title))))
+      .sort((a,b)=>dataMs(a.data)-dataMs(b.data));
     $("feedInfo").textContent=novos.length+" novo(s) · "+(data.items||[]).length+" no feed";
     if(!novos.length){ box.innerHTML="Nenhum episódio novo — tudo que está no feed já está no banco. ✓"; $("btnFeed").disabled=false; return; }
     const base=nextNum();
@@ -457,7 +525,7 @@ $("btnFeed").onclick=async()=>{
       b.disabled=true; const txt0=b.textContent; b.textContent="Carregando capa…";
       let capa="";
       if(it.image){ try{ const cr=await fetch("feed-proxy.php?cover="+encodeURIComponent(it.image)); const cj=await cr.json(); if(cj.capa) capa=cj.capa; }catch(e){} }
-      fillForm({ num: nextNum(), ano: it.ano||null, min: it.min||null, nome: limpaTitulo(it.title),
+      fillForm({ num: nextNum(), guid: it.guid||"", ano: parseInt(it.ano)||null, min: parseInt(it.min)||null, nome: limpaTitulo(it.title),
         data: it.data||"", audio: it.audio||"", assuntos: it.desc||"", capa });
       window.scrollTo({top:0,behavior:"smooth"});
       $("saveMsg").textContent="Revise os campos e clique em Salvar episódio";
@@ -465,6 +533,132 @@ $("btnFeed").onclick=async()=>{
     });
   }catch(e){ box.innerHTML="Falha ao buscar: "+esc(e.message); }
   $("btnFeed").disabled=false;
+};
+
+/* ===== Publicação: serviço de áudio e feed ===== */
+let FEEDCFG={};
+const CAMPOS_FEED=["servico","titulo","autor","email","link","capa","categoria","descricao"];
+function servico(){ return (FEEDCFG.servico||"").replace(/\/+$/,""); }
+function dataMs(s){ const m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s||""); return m?new Date(+m[3],m[2]-1,+m[1]).getTime():0; }
+// data em que saiu: agendamento, data do feed antigo ou a do cadastro (data futura sem agendamento é erro de digitação)
+function dataEp(e){ if(e.publicar) return new Date(e.publicar).getTime(); const d=dataMs(e.saiu||e.data); return d<=Date.now()?d:0; }
+
+async function chama(caminho,op={}){
+  if(!servico()) throw new Error("preencha antes o endereço do serviço, em Dados do programa.");
+  const r=await fetch(servico()+caminho,{...op,headers:{authorization:"Bearer "+await user.getIdToken()}});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.erro||("o serviço respondeu "+r.status));
+  return j;
+}
+function duracao(src){
+  return new Promise(res=>{ const a=new Audio(); const fim=v=>{ clearTimeout(t); a.removeAttribute("src"); res(v); };
+    const t=setTimeout(()=>fim(0),20000); a.preload="metadata";
+    a.onloadedmetadata=()=>fim(isFinite(a.duration)?Math.round(a.duration):0); a.onerror=()=>fim(0); a.src=src; });
+}
+async function duracaoArq(arq){ const u=URL.createObjectURL(arq); const s=await duracao(u); URL.revokeObjectURL(u); return s; }
+async function enviaAudio(num,arq,msg){
+  const seg=await duracaoArq(arq), TAM=10*1024*1024;
+  const {key,id}=await chama("/admin/envio",{method:"POST",body:JSON.stringify({num,nome:arq.name})});
+  const partes=[], total=Math.ceil(arq.size/TAM);
+  for(let i=0;i<total;i++){
+    msg("Enviando áudio… "+Math.round(i/total*100)+"%");
+    const q=new URLSearchParams({key,id,parte:i+1}), pedaco=arq.slice(i*TAM,(i+1)*TAM);
+    for(let n=1;;n++){ try{ partes.push(await chama("/admin/envio?"+q,{method:"PUT",body:pedaco})); break; }catch(e){ if(n===3) throw e; } }
+  }
+  return {...await chama("/admin/envio/fim",{method:"POST",body:JSON.stringify({key,id,partes})}),seg};
+}
+async function importaAudio(num,link){
+  const r=await chama("/admin/importar",{method:"POST",body:JSON.stringify({num,link})});
+  const e=EPISODES.find(x=>x.num===num), direto=link.replace("www.dropbox.com","dl.dropboxusercontent.com").replace(/([?&])dl=0/,"$1dl=1");
+  return {...r,seg:await duracao(direto)||((e&&e.min)||parseInt($("f_min").value)||0)*60};
+}
+async function enviaCapa(num,origem){
+  const img=new Image(), u=typeof origem==="string"?origem:URL.createObjectURL(origem);
+  img.src=u; await img.decode();
+  const c=document.createElement("canvas"); c.width=c.height=1400;    // as plataformas exigem capa quadrada
+  const g=c.getContext("2d"), s=1400/Math.max(img.width,img.height);
+  g.fillStyle="#0b0806"; g.fillRect(0,0,1400,1400);
+  g.drawImage(img,(1400-img.width*s)/2,(1400-img.height*s)/2,img.width*s,img.height*s);
+  if(u!==origem) URL.revokeObjectURL(u);
+  const b=await new Promise(r=>c.toBlob(r,"image/jpeg",0.85));
+  return (await chama("/admin/capa?num="+num,{method:"PUT",body:b})).key;
+}
+$("f_arq").addEventListener("change",async ev=>{
+  const f=ev.target.files[0]; if(!f) return;
+  $("f_arquivo").value=f.name;
+  const s=await duracaoArq(f); if(s) $("f_min").value=Math.round(s/60);
+});
+
+function renderPub(){
+  const ab=EPISODES.filter(e=>e.aberto), falta=ab.filter(e=>!e.r2).length;
+  $("pubInfo").textContent=ab.length+" abertos · "+falta+" sem áudio copiado · "+(EPISODES.length-ab.length)+" só para assinantes";
+}
+async function gravaLote(lista){
+  for(let i=0;i<lista.length;i+=400){ const b=writeBatch(db);
+    lista.slice(i,i+400).forEach(([num,o])=>b.set(doc(db,"episodes",String(num)),o,{merge:true})); await b.commit(); }
+}
+async function toggleAberto(num){
+  const e=EPISODES.find(x=>x.num===num); if(!e) return;
+  try{
+    const o={aberto:!e.aberto};
+    if(o.aberto&&!e.r2&&e.audio&&servico()){ $("pubMsg").textContent="Copiando o áudio do #"+num+"…"; o.r2=await importaAudio(num,e.audio); }
+    await setDoc(doc(db,"episodes",String(num)),o,{merge:true}); await bumpVersion();
+    $("pubMsg").textContent="#"+num+(o.aberto?" aberto ✓":" só para assinantes ✓"); loadEpisodes();
+  }catch(err){ $("pubMsg").textContent=""; alert("Erro no #"+num+": "+err.message); }
+}
+$("btnMeses").onclick=async()=>{
+  const n=parseInt($("p_meses").value); if(!(n>0)) return;
+  const lim=new Date(); lim.setMonth(lim.getMonth()-n);
+  const muda=EPISODES.filter(e=>!!e.aberto!==(dataEp(e)>=lim.getTime()));
+  const abre=muda.filter(e=>!e.aberto).length;
+  if(!muda.length){ $("pubMsg").textContent="Nada a mudar."; return; }
+  if(!confirm(`Abrir ${abre} e fechar ${muda.length-abre} episódio(s)? Os fechados saem do feed novo.`)) return;
+  try{ await gravaLote(muda.map(e=>[e.num,{aberto:!e.aberto}])); await bumpVersion(); $("pubMsg").textContent="Acesso atualizado ✓"; loadEpisodes(); }
+  catch(e){ alert("Erro: "+e.message); }
+};
+$("btnCopiar").onclick=async()=>{
+  const l=EPISODES.filter(e=>e.aberto&&e.audio&&!e.r2); let ok=0; const err=[];
+  $("btnCopiar").disabled=true;
+  for(const e of l){
+    $("pubMsg").textContent=`Copiando #${e.num} (${ok+err.length+1} de ${l.length}). Deixe esta página aberta.`;
+    try{ await setDoc(doc(db,"episodes",String(e.num)),{r2:await importaAudio(e.num,e.audio)},{merge:true}); ok++; }
+    catch(x){ err.push("#"+e.num+": "+x.message); if(!servico()) break; }
+  }
+  $("btnCopiar").disabled=false; await loadEpisodes();
+  $("pubMsg").textContent=ok+" áudio(s) copiado(s)."+(err.length?" Falhas: "+err.join("; "):"");
+};
+// Mantém a identidade dos episódios já publicados, para as plataformas não mostrarem duplicados.
+$("btnGuids").onclick=async()=>{
+  $("btnGuids").disabled=true; $("pubMsg").textContent="Lendo o feed atual…";
+  try{
+    const d=await (await fetch("feed-proxy.php",{cache:"no-store"})).json(); if(d.error) throw new Error(d.error);
+    const {pares,sem}=casaGuids(EPISODES,d.items||[]);
+    await gravaLote(pares.filter(([e,i])=>e.guid!==i.guid||e.saiu!==i.data).map(([e,i])=>[e.num,{guid:i.guid,saiu:i.data}]));
+    await loadEpisodes();
+    const ab=EPISODES.filter(e=>e.aberto&&!e.guid).map(e=>"#"+e.num);
+    $("pubMsg").textContent=pares.length+" episódios ligados, "+sem+" do feed atual sem par no banco."+(ab.length?" Abertos sem ligação: "+ab.join(", "):"");
+  }catch(e){ $("pubMsg").textContent="Erro: "+e.message; }
+  $("btnGuids").disabled=false;
+};
+// Casa só por título único. A data não serve: o banco guarda a da gravação e o feed, a da publicação.
+function casaGuids(eps,itens){
+  const mapa=(l,f)=>l.reduce((m,x)=>{ const k=fnorm(limpaTitulo(f(x))); m.set(k,m.has(k)?null:x); return m; },new Map());
+  const me=mapa(eps,e=>e.nome), pares=[]; let sem=0;
+  mapa(itens,i=>i.title).forEach((it,k)=>{ const e=me.get(k); if(it&&e&&it.guid) pares.push([e,it]); else sem++; });
+  return {pares,sem};
+}
+async function loadFeedCfg(){
+  try{
+    const s=await getDoc(doc(db,"config","feed")); FEEDCFG=s.exists()?s.data():{};
+    CAMPOS_FEED.forEach(k=>{ $("p_"+k).value=FEEDCFG[k]||""; }); $("p_explicito").checked=!!FEEDCFG.explicito;
+    if(servico()) $("feedCfgMsg").textContent="Feed: "+servico()+"/feed.xml";
+  }catch(e){ $("feedCfgMsg").textContent="Não consegui ler os dados: "+e.message; }
+}
+$("btnFeedCfg").onclick=async()=>{
+  const o={explicito:$("p_explicito").checked}; CAMPOS_FEED.forEach(k=>{ o[k]=$("p_"+k).value.trim(); });
+  if(o.servico&&!/^https:\/\//.test(o.servico)){ alert("O endereço do serviço precisa começar com https://"); return; }
+  try{ await setDoc(doc(db,"config","feed"),o,{merge:true}); await loadFeedCfg(); if(!servico()) $("feedCfgMsg").textContent="Salvo ✓"; }
+  catch(e){ alert("Erro ao salvar: "+e.message); }
 };
 </script>
 </body></html>
