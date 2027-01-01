@@ -112,7 +112,7 @@ a{color:var(--gold2)}
 
   <div class="card">
     <h2>Acesso aos episódios</h2>
-    <p class="muted">Os episódios <b>abertos</b> ficam para todos. Os demais serão só para assinantes quando o login do app estiver pronto.</p>
+    <p class="muted">Os episódios <b>abertos</b> ficam para todos. Os demais aparecem no app com cadeado e só tocam para assinantes.</p>
     <div class="row"><span class="pill" id="pubInfo">—</span></div>
     <div class="row" style="margin-top:10px">
       <span style="font-size:13px">Deixar abertos só os últimos</span>
@@ -122,6 +122,17 @@ a{color:var(--gold2)}
       <button id="btnGuids" class="ghost mini">Ligar aos episódios do Spotify</button>
     </div>
     <div class="pill" id="pubMsg" style="margin-top:8px"></div>
+    <div id="protBox" class="warn hidden" style="margin:12px 0 0">
+      <div id="protTxt" style="margin-bottom:10px"></div><button id="btnProt">Proteger os áudios</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Assinantes</h2>
+    <p class="muted">Quem entra no app com um destes e-mails ouve tudo. Cole um ou vários e-mails, separados por linha, espaço ou vírgula.</p>
+    <textarea id="assNovos" placeholder="fulano@gmail.com"></textarea>
+    <div class="row" style="margin-top:10px"><button id="btnAss">Adicionar</button><span class="pill" id="assMsg"></span></div>
+    <div id="assLista" style="margin-top:12px"></div>
   </div>
 
   <div class="card">
@@ -197,7 +208,7 @@ const ADMIN_EMAIL = "contato@godmodepodcast.com"; // só esta conta pode editar
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, getDocs, doc, getDoc, setDoc, deleteDoc, writeBatch, query, orderBy } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, getDocs, doc, getDoc, setDoc, deleteDoc, deleteField, writeBatch, query, orderBy } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const SEED = [];
 const $=id=>document.getElementById(id);
@@ -216,7 +227,7 @@ function renderAuth(){
     $("loginview").classList.add("hidden");
     $("appview").classList.toggle("hidden",!admin);
     if(!admin){ $("whoami").textContent="Sem permissão ("+user.email+"). Entre com a conta de administrador."; }
-    else { loadEpisodes(); loadAppState(); }
+    else { loadEpisodes(); loadAppState(); loadAssinantes(); }
   }else{
     $("whoami").textContent="—"; b.innerHTML="";
     $("appview").classList.add("hidden"); $("loginview").classList.remove("hidden");
@@ -280,7 +291,7 @@ function renderList(){
     <td>${esc(e.nome)}</td><td>${e.ano||""}</td>
     <td><span class="tag ${st.cls}">${st.txt}</span></td>
     <td><button class="ghost mini" data-open="${e.num}" title="Clique para mudar">${e.aberto?"Aberto":"Assinantes"}</button></td>
-    <td><span class="tag ${e.audio?"on":"off"}">${e.audio?"sim":"não"}</span></td>
+    <td><span class="tag ${temAudio(e)?"on":"off"}">${temAudio(e)?"sim":"não"}</span></td>
     <td><span class="tag ${e.assuntos?"on":"off"}">${e.assuntos?"sim":"—"}</span></td>
     <td class="acts"><button class="ghost mini" data-toggle="${e.num}">${e.oculto?"▲ Pôr no ar":"▼ Tirar do ar"}</button>
         <button class="ghost mini" data-edit="${e.num}">Editar</button>
@@ -307,6 +318,19 @@ async function toggleAir(num){
   }catch(err){ alert("Erro: "+err.message); }
 }
 
+/* ---------- Áudio ----------
+   O episódio é público; o link do áudio fica à parte, em audios/{num}, e o banco só entrega
+   a assinante ou quando o episódio está aberto. No episódio vai só a marca temAudio. */
+const temAudio=e=>!!(e.audio||e.temAudio);
+async function linkDe(e){ if(e.audio||!e.temAudio) return e.audio||""; const d=await getDoc(doc(db,"audios",String(e.num))); return d.exists()?d.data().audio||"":""; }
+// grava o episódio e o link juntos: ou entram os dois, ou nenhum
+async function gravaEp(obj){
+  const {audio,...ep}=obj, n=String(obj.num), b=writeBatch(db);
+  b.set(doc(db,"episodes",n),{...ep,temAudio:!!audio,audio:deleteField()},{merge:true});
+  if(audio) b.set(doc(db,"audios",n),{audio}); else b.delete(doc(db,"audios",n));
+  await b.commit();
+}
+
 let capaData="", editando=null, guidNovo="";
 function hojeBR(){ return new Date().toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric"}); }
 function fillForm(e){
@@ -322,7 +346,9 @@ function fillForm(e){
   capaData=e.capa||""; $("capaPreview").src=capaData||"";
   $("formTitle").textContent=existe?("Editar episódio #"+e.num):"Adicionar episódio";
 }
-function editEpisode(num){ const e=EPISODES.find(x=>x.num===num); if(e){ fillForm(e); window.scrollTo({top:0,behavior:"smooth"}); } }
+async function editEpisode(num){ let e=EPISODES.find(x=>x.num===num); if(e){
+  try{ e={...e,audio:await linkDe(e)}; }catch(err){ alert("Não consegui ler o link do áudio: "+err.message); return; }   // sem o link, salvar apagaria o áudio
+  fillForm(e); window.scrollTo({top:0,behavior:"smooth"}); } }
 $("btnNew").onclick=()=>{ fillForm({}); $("saveMsg").textContent=""; };
 $("btnClearCapa").onclick=()=>{ capaData=""; $("capaPreview").src=""; $("f_capa").value=""; };
 $("btnClearPub").onclick=()=>{ $("f_publicar").value=""; };
@@ -340,7 +366,7 @@ $("f_capa").addEventListener("change",ev=>{
 });
 
 async function delEpisode(num){
-  try{ await deleteDoc(doc(db,"episodes",String(num))); await bumpVersion(); log("Excluído #"+num,"ok"); loadEpisodes(); }
+  try{ const b=writeBatch(db); b.delete(doc(db,"episodes",String(num))); b.delete(doc(db,"audios",String(num))); await b.commit(); await bumpVersion(); log("Excluído #"+num,"ok"); loadEpisodes(); }
   catch(e){ alert("Erro ao excluir: "+e.message); }
 }
 
@@ -360,7 +386,7 @@ $("btnSave").onclick=async()=>{
   const msg=m=>{ $("saveMsg").textContent=m; };
   $("btnSave").disabled=true;
   try{
-    await setDoc(doc(db,"episodes",String(num)),obj,{merge:true}); await bumpVersion();
+    await gravaEp(obj); await bumpVersion();
     const st=obj.publicar&&new Date(obj.publicar).getTime()>Date.now();
     await loadEpisodes(); fillForm({...obj,capa:capaData});
     msg((st?("Agendado para "+obj.publicar.replace("T"," ")+" ✓"):"Salvo ✓"));
@@ -489,7 +515,7 @@ async function importaTodos(novos){
       $("feedInfo").textContent=`Importando ${ok+1} de ${novos.length}…`;
       if(!it.audio) throw new Error("“"+it.title+"” veio sem áudio");
       const e=await doFeed(it,++num); if(!e.capa) semCapa++;
-      await setDoc(doc(db,"episodes",String(num)),{...e,saiu:e.data,arquivo:"",participantes:"",publicar:"",oculto:false,aberto:true}); ok++;
+      await gravaEp({...e,saiu:e.data,arquivo:"",participantes:"",publicar:"",oculto:false,aberto:true}); ok++;
     }
   }catch(e){ erro=" Parou aqui: "+e.message; }
   if(ok) await bumpVersion();
@@ -537,7 +563,49 @@ function dataEp(e){ if(e.publicar) return new Date(e.publicar).getTime(); const 
 function renderPub(){
   const ab=EPISODES.filter(e=>e.aberto);
   $("pubInfo").textContent=ab.length+" abertos · "+(EPISODES.length-ab.length)+" só para assinantes";
+  const exp=EPISODES.filter(e=>e.audio).length;
+  $("protBox").classList.toggle("hidden",!exp);
+  $("protTxt").textContent=exp+" episódio(s) estão com o link do áudio à vista de qualquer um no banco. Proteger leva o link para a área que só assinantes leem. O app antigo deixa de tocar: instale antes o app com login.";
 }
+$("btnProt").onclick=async()=>{
+  const l=EPISODES.filter(e=>e.audio); if(!l.length) return;
+  if(!EPISODES.some(e=>e.aberto)){ alert("Nenhum episódio está aberto. Use antes “Deixar abertos só os últimos meses”, senão quem não assina não ouve nada."); return; }
+  if(!confirm("Proteger "+l.length+" episódio(s)? Quem usa o app antigo precisa instalar o novo.")) return;
+  $("btnProt").disabled=true;
+  try{
+    for(let i=0;i<l.length;i+=200){ const b=writeBatch(db);
+      l.slice(i,i+200).forEach(e=>{ const n=String(e.num);
+        b.set(doc(db,"audios",n),{audio:e.audio}); b.set(doc(db,"episodes",n),{temAudio:true,audio:deleteField()},{merge:true}); });
+      await b.commit(); $("pubMsg").textContent="Protegendo… "+Math.min(i+200,l.length)+" de "+l.length; }
+    $("pubMsg").textContent="Áudios protegidos ✓";
+  }catch(e){ $("pubMsg").textContent=""; alert("Erro ao proteger: "+e.message+"\nPode clicar de novo, continua de onde parou."); }
+  await bumpVersion(); $("btnProt").disabled=false; loadEpisodes();
+};
+
+/* ===== Assinantes ===== */
+let ASSIN=[];
+async function loadAssinantes(){
+  try{
+    ASSIN=(await getDocs(collection(db,"assinantes"))).docs.map(d=>d.id).sort();
+    $("btnAss").disabled=false; $("assMsg").textContent=ASSIN.length+" na lista";
+  }catch(e){ $("btnAss").disabled=true; $("assMsg").textContent="Falta publicar as regras do banco (ligar-login.sh)."; return; }
+  const q=s=>esc(s).replace(/"/g,"&quot;");
+  $("assLista").innerHTML=ASSIN.map(m=>`<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(246,200,90,.08)"><span style="font-size:13px;overflow-wrap:anywhere">${esc(m)}</span><button class="danger mini" data-tira="${q(m)}">Tirar</button></div>`).join("");
+}
+$("btnAss").onclick=async()=>{
+  const l=[...new Set($("assNovos").value.toLowerCase().split(/[\s,;<>]+/).filter(Boolean))], ok=l.filter(m=>/^[^@\/]+@[^@\/]+\.[^@\/]+$/.test(m)), ruins=l.filter(m=>m.includes("@")&&!ok.includes(m));
+  if(!ok.length){ alert("Não achei nenhum e-mail válido."); return; }
+  try{
+    const novos=ok.filter(m=>!ASSIN.includes(m)), b=writeBatch(db);
+    novos.forEach(m=>b.set(doc(db,"assinantes",m),{desde:Date.now()})); await b.commit();
+    $("assNovos").value=ruins.join("\n"); await loadAssinantes();
+    $("assMsg").textContent=novos.length+" adicionado(s), "+ASSIN.length+" na lista ✓"+(ruins.length?" Confira os que ficaram no campo.":"");
+  }catch(e){ alert("Erro: "+e.message); }
+};
+$("assLista").addEventListener("click",async ev=>{
+  const m=ev.target.getAttribute("data-tira"); if(!m||!confirm("Tirar "+m+" da lista? A pessoa volta a ouvir só os abertos.")) return;
+  try{ await deleteDoc(doc(db,"assinantes",m)); await loadAssinantes(); }catch(e){ alert("Erro: "+e.message); }
+});
 async function gravaLote(lista){
   for(let i=0;i<lista.length;i+=400){ const b=writeBatch(db);
     lista.slice(i,i+400).forEach(([num,o])=>b.set(doc(db,"episodes",String(num)),o,{merge:true})); await b.commit(); }
